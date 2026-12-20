@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<meta name="theme-color" content="#0f172a">
+<title>مولد كلمات المرور</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; min-height: 100vh; padding: 20px 16px 40px;
+    background: #0f172a; color: #e2e8f0;
+    font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
+  }
+  .wrap { max-width: 460px; margin: 0 auto; }
+  h1 { font-size: 22px; margin: 8px 0 18px; text-align: center; }
+  .box {
+    background: #1e293b; border-radius: 16px; padding: 16px; margin-bottom: 14px;
+  }
+  #out {
+    direction: ltr; text-align: center; font-family: ui-monospace, Menlo, Consolas, monospace;
+    font-size: 20px; line-height: 1.5; word-break: break-all; min-height: 64px;
+    display: flex; align-items: center; justify-content: center; color: #f8fafc;
+  }
+  .meter { height: 8px; border-radius: 4px; background: #334155; margin-top: 12px; overflow: hidden; }
+  .meter i { display: block; height: 100%; width: 0; border-radius: 4px; transition: width .25s, background .25s; }
+  #label { text-align: center; font-size: 14px; margin-top: 8px; color: #94a3b8; }
+  .row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  #len { font-weight: bold; font-size: 20px; color: #38bdf8; }
+  input[type=range] { width: 100%; accent-color: #38bdf8; height: 32px; }
+  label.opt {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 12px 4px; border-bottom: 1px solid #334155; font-size: 16px;
+  }
+  label.opt:last-child { border-bottom: 0; }
+  input[type=checkbox] { width: 22px; height: 22px; accent-color: #38bdf8; }
+  .btns { display: flex; gap: 10px; }
+  button {
+    flex: 1; padding: 15px; font-size: 17px; font-weight: bold; border: 0; border-radius: 14px;
+    cursor: pointer; font-family: inherit;
+  }
+  #gen { background: #38bdf8; color: #0f172a; }
+  #copy { background: #334155; color: #e2e8f0; }
+  button:active { transform: scale(.97); }
+  #msg { text-align: center; height: 20px; margin-top: 10px; font-size: 14px; color: #4ade80; }
+  .hint { font-size: 12px; color: #64748b; text-align: center; margin-top: 4px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🔐 مولد كلمات المرور</h1>
+
+  <div class="box">
+    <div id="out">—</div>
+    <div class="meter"><i id="bar"></i></div>
+    <div id="label"></div>
+  </div>
+
+  <div class="box">
+    <div class="row"><span>الطول</span><span id="len">16</span></div>
+    <input type="range" id="range" min="8" max="64" value="16">
+  </div>
+
+  <div class="box">
+    <label class="opt"><span>أحرف كبيرة (A-Z)</span><input type="checkbox" id="upper" checked></label>
+    <label class="opt"><span>أحرف صغيرة (a-z)</span><input type="checkbox" id="lower" checked></label>
+    <label class="opt"><span>أرقام (0-9)</span><input type="checkbox" id="digits" checked></label>
+    <label class="opt"><span>رموز (!@#$)</span><input type="checkbox" id="symbols" checked></label>
+    <label class="opt"><span>استبعاد المتشابهة (O 0 l 1 I)</span><input type="checkbox" id="similar" checked></label>
+  </div>
+
+  <div class="btns">
+    <button id="gen">توليد</button>
+    <button id="copy">نسخ</button>
+  </div>
+  <div id="msg"></div>
+  <div class="hint">تُولَّد الكلمة على جهازك فقط ولا تُرسل لأي مكان</div>
+</div>
+
+<script>
+(function () {
+  var SETS = {
+    upper: "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+    lower: "abcdefghijklmnopqrstuvwxyz",
+    digits: "0123456789",
+    symbols: "!@#$%^&*()-_=+[]{};:,.?/"
+  };
+  var SIMILAR = /[O0lI1|]/g;
+
+  var $ = function (id) { return document.getElementById(id); };
+  var out = $("out"), range = $("range"), lenEl = $("len");
+  var bar = $("bar"), label = $("label"), msg = $("msg");
+  var current = "";
+
+  // رقم عشوائي آمن بدون انحياز
+  function rand(n) {
+    var max = Math.floor(4294967296 / n) * n;
+    var buf = new Uint32Array(1);
+    do { crypto.getRandomValues(buf); } while (buf[0] >= max);
+    return buf[0] % n;
+  }
+
+  function clean(s) { return $("similar").checked ? s.replace(SIMILAR, "") : s; }
+
+  function activeSets() {
+    var list = [];
+    ["upper", "lower", "digits", "symbols"].forEach(function (k) {
+      if ($(k).checked) { var s = clean(SETS[k]); if (s) list.push(s); }
+    });
+    return list;
+  }
+
+  function generate() {
+    var sets = activeSets();
+    msg.textContent = "";
+    if (!sets.length) {
+      current = "";
+      out.textContent = "اختر نوعًا واحدًا على الأقل";
+      bar.style.width = "0";
+      label.textContent = "";
+      return;
+    }
+    var length = Number(range.value);
+    var all = sets.join("");
+    var chars = [];
+    // حرف واحد على الأقل من كل نوع مختار
+    sets.forEach(function (s) { chars.push(s[rand(s.length)]); });
+    while (chars.length < length) chars.push(all[rand(all.length)]);
+    // خلط (Fisher-Yates)
+    for (var i = chars.length - 1; i > 0; i--) {
+      var j = rand(i + 1), t = chars[i]; chars[i] = chars[j]; chars[j] = t;
+    }
+    current = chars.slice(0, length).join("");
+    out.textContent = current;
+    strength(all.length, length);
+  }
+
+  function strength(pool, length) {
+    var bits = Math.log2(pool) * length;
+    var pct, color, text;
+    if (bits < 40) { pct = 20; color = "#ef4444"; text = "ضعيفة"; }
+    else if (bits < 60) { pct = 45; color = "#f59e0b"; text = "متوسطة"; }
+    else if (bits < 90) { pct = 70; color = "#22c55e"; text = "قوية"; }
+    else { pct = 100; color = "#10b981"; text = "قوية جدًا"; }
+    bar.style.width = pct + "%";
+    bar.style.background = color;
+    label.textContent = text + " (" + Math.round(bits) + " بت)";
+  }
+
+  function flash(t) {
+    msg.textContent = t;
+    setTimeout(function () { if (msg.textContent === t) msg.textContent = ""; }, 1800);
+  }
+
+  function copy() {
+    if (!current) return;
+    function fallback() {
+      try {
+        var ta = document.createElement("textarea");
+        ta.value = current; ta.style.position = "fixed"; ta.style.opacity = "0";
+        document.body.appendChild(ta); ta.select();
+        var ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+        flash(ok ? "تم النسخ ✓" : "تعذّر النسخ");
+      } catch (e) { flash("تعذّر النسخ"); }
+    }
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(current).then(function () { flash("تم النسخ ✓"); }, fallback);
+      } else { fallback(); }
+    } catch (e) { fallback(); }
+  }
+
+  range.addEventListener("input", function () { lenEl.textContent = range.value; generate(); });
+  ["upper", "lower", "digits", "symbols", "similar"].forEach(function (k) {
+    $(k).addEventListener("change", generate);
+  });
+  $("gen").addEventListener("click", generate);
+  $("copy").addEventListener("click", copy);
+  generate();
+})();
+</script>
+</body>
+</html>
